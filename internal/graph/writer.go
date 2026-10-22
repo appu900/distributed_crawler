@@ -31,6 +31,9 @@ type Writer struct {
 	// OnPurge is called after a company purge so raw-store objects can be
 	// removed too.
 	OnPurge func(ctx context.Context, rep EraseReport)
+	// OnCommit, if set, is called with the mutations of a batch that were
+	// committed.
+	OnCommit func(ctx context.Context, muts []*model.GraphMutation)
 }
 
 func NewWriter(cfg config.Config, streams *queue.Streams, sink Sink, sup *suppress.List, log *slog.Logger) *Writer {
@@ -160,6 +163,17 @@ func (w *Writer) HandleBatch(ctx context.Context, msgs []queue.Message) []error 
 					muts[i] = nil
 				}
 			}
+		}
+	}
+	if w.OnCommit != nil {
+		var committed []*model.GraphMutation
+		for _, mut := range muts {
+			if mut != nil {
+				committed = append(committed, mut)
+			}
+		}
+		if len(committed) > 0 {
+			w.OnCommit(ctx, committed)
 		}
 	}
 	// Purges run after the upserts of the same batch so the purge wins.

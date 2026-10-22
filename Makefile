@@ -12,9 +12,17 @@ RUN_ENV = LEADGRAPH_NEO4J_PASSWORD='$(NEO4J_PASSWORD)' \
           LEADGRAPH_S3_SECRET_KEY='$(MINIO_ROOT_PASSWORD)' \
           LEADGRAPH_FETCH_CONTACT_URL='$(LEADGRAPH_FETCH_CONTACT_URL)' \
           LEADGRAPH_TELEMETRY_LOG_FORMAT=text
+SERVE_ENV = LEADGRAPH_PROSPECT_API_KEY='$(LEADGRAPH_PROSPECT_API_KEY)' \
+            LEADGRAPH_PROSPECT_CLAUDE_API_KEY='$(LEADGRAPH_PROSPECT_CLAUDE_API_KEY)' \
+            LEADGRAPH_PROSPECT_PROFILER='$(or $(LEADGRAPH_PROSPECT_PROFILER),claude)' \
+            LEADGRAPH_PROSPECT_OLLAMA_MODEL='$(LEADGRAPH_PROSPECT_OLLAMA_MODEL)' \
+            LEADGRAPH_PROSPECT_PLACES_API_KEY='$(LEADGRAPH_PROSPECT_PLACES_API_KEY)' \
+            LEADGRAPH_PROSPECT_PLACES_REGION_CODE='$(LEADGRAPH_PROSPECT_PLACES_REGION_CODE)' \
+            LEADGRAPH_PROSPECT_BRAVE_API_KEY='$(LEADGRAPH_PROSPECT_BRAVE_API_KEY)' \
+            LEADGRAPH_PROSPECT_BRAVE_COUNTRY='$(LEADGRAPH_PROSPECT_BRAVE_COUNTRY)'
 CONFIG_FLAG = $(if $(CONFIG),--config $(CONFIG),)
 
-.PHONY: help up down logs build test test-integration bench fuzz lint fmt vet run migrate stats demo demo-clean image clean
+.PHONY: help up down logs build test test-integration bench fuzz lint fmt vet run serve prospect-demo migrate stats demo demo-clean image clean
 
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z_-]+:.*## /{printf "  %-18s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -68,11 +76,17 @@ run: ## Crawl the domains in SEEDS (default seeds.txt) with every stage in one p
 	@test -f $(SEEDS) || { echo "$(SEEDS) not found: cp seeds.example.txt seeds.txt and edit it"; exit 1; }
 	$(RUN_ENV) go run ./cmd/leadgraph $(CONFIG_FLAG) run-all --seeds $(SEEDS)
 
+serve: ## Run the prospecting API on :8080 with every crawl stage in one process
+	$(RUN_ENV) $(SERVE_ENV) go run ./cmd/leadgraph $(CONFIG_FLAG) serve --pipeline
+
 stats: ## Print frontier, stream and graph statistics
 	$(RUN_ENV) go run ./cmd/leadgraph $(CONFIG_FLAG) stats
 
 demo: ## Crawl the bundled fixture sites and print graph statistics
 	./scripts/demo.sh
+
+prospect-demo: ## Run the prospecting API against the bundled fixture sites and submit two jobs
+	./scripts/prospect-demo.sh
 
 image: ## Build the container image
 	docker build --build-arg VERSION=$(VERSION) -t leadgraph:$(VERSION) -t leadgraph:latest .

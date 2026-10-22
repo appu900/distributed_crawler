@@ -63,7 +63,7 @@ func root() *cobra.Command {
 	cmd.PersistentFlags().StringVarP(&a.configPath, "config", "c", os.Getenv("LEADGRAPH_CONFIG"), "path to a YAML config file (env: LEADGRAPH_CONFIG)")
 	cmd.AddCommand(
 		a.seedCmd(), a.frontierCmd(), a.fetchCmd(), a.parseCmd(), a.resolveCmd(), a.writeCmd(), a.runAllCmd(),
-		a.migrateCmd(), a.dlqCmd(), a.suppressCmd(), a.eraseCmd(), a.killCmd(), a.statsCmd(), a.rebuildCmd(), a.configCmd(),
+		a.migrateCmd(), a.dlqCmd(), a.suppressCmd(), a.eraseCmd(), a.killCmd(), a.statsCmd(), a.rebuildCmd(), a.configCmd(), a.serveCmd(),
 	)
 	return cmd
 }

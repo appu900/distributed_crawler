@@ -198,6 +198,8 @@ func (f *Frontier) Add(ctx context.Context, r model.FetchRequest, force bool) (O
 		out = Duplicate
 	case -1:
 		out = QueueFull
+	default:
+		f.Touch(ctx, r.Domain)
 	}
 	metrics.FrontierAdded.WithLabelValues(out.String()).Inc()
 	return out, nil
@@ -205,6 +207,26 @@ func (f *Frontier) Add(ctx context.Context, r model.FetchRequest, force bool) (O
 
 // Seed enqueues a seed: its homepage plus the well-known paths.
 func (f *Frontier) Seed(ctx context.Context, seed string) (added int, err error) {
+	return f.seed(ctx, seed, false)
+}
+
+// Recrawl refreshes a domain crawled before in this epoch: its page budget
+// is reset and the homepage and well-known paths are enqueued again past
+// dedup. Deeper pages already seen are not revisited; change crawl.epoch for
+// a full recrawl.
+func (f *Frontier) Recrawl(ctx context.Context, seed string) (added int, err error) {
+	home, err := urlx.SeedURL(seed)
+	if err != nil {
+		return 0, fmt.Errorf("frontier: seed %q: %w", seed, err)
+	}
+	u, _ := url.Parse(home)
+	if err := f.rdb.Del(ctx, f.pagesPrefix()+urlx.Registrable(u.Hostname())).Err(); err != nil {
+		return 0, fmt.Errorf("frontier: recrawl: %w", err)
+	}
+	return f.seed(ctx, seed, true)
+}
+
+func (f *Frontier) seed(ctx context.Context, seed string, force bool) (added int, err error) {
 	home, err := urlx.SeedURL(seed)
 	if err != nil {
 		return 0, fmt.Errorf("frontier: seed %q: %w", seed, err)
@@ -214,7 +236,7 @@ func (f *Frontier) Seed(ctx context.Context, seed string) (added int, err error)
 	if f.Blocked != nil && f.Blocked(ctx, domain) {
 		return 0, fmt.Errorf("frontier: seed %q: domain is suppressed or blocked", seed)
 	}
-	out, err := f.Add(ctx, model.FetchRequest{URL: home, Kind: model.KindPage, Depth: 0, Seed: true, Domain: domain}, false)
+	out, err := f.Add(ctx, model.FetchRequest{URL: home, Kind: model.KindPage, Depth: 0, Seed: true, Domain: domain}, force)
 	if err != nil {
 		return 0, err
 	}
@@ -227,7 +249,7 @@ func (f *Frontier) Seed(ctx context.Context, seed string) (added int, err error)
 		if err != nil {
 			continue
 		}
-		out, err := f.Add(ctx, model.FetchRequest{URL: probe, Kind: model.KindPage, Depth: 1, Probe: true, Domain: domain}, false)
+		out, err := f.Add(ctx, model.FetchRequest{URL: probe, Kind: model.KindPage, Depth: 1, Probe: true, Domain: domain}, force)
 		if err != nil {
 			return added, err
 		}
@@ -456,6 +478,48 @@ func (f *Frontier) Stats(ctx context.Context) (Stats, error) {
 		s.Queued += n
 	}
 	return s, nil
+}
+
+// activityTTL bounds how long a domain's last-activity mark is kept.
+const activityTTL = 24 * time.Hour
+
+func (f *Frontier) activityKey(domain string) string { return f.prefix + ":activity:" + domain }
+
+// Touch records that work for a domain moved: a URL was queued or a page's
+// results were committed. Best effort; a lost mark only shortens a wait.
+func (f *Frontier) Touch(ctx context.Context, domain string) {
+	if domain == "" {
+		return
+	}
+	f.rdb.Set(ctx, f.activityKey(domain), f.now().UnixMilli(), activityTTL)
+}
+
+// LastActivity is when work for a domain last moved, or the zero time.
+func (f *Frontier) LastActivity(ctx context.Context, domain string) (time.Time, error) {
+	ms, err := f.rdb.Get(ctx, f.activityKey(domain)).Int64()
+	if errors.Is(err, redis.Nil) {
+		return time.Time{}, nil
+	}
+	if err != nil {
+		return time.Time{}, err
+	}
+	return time.UnixMilli(ms), nil
+}
+
+// Pending reports whether any of the hosts has URLs queued or a fetch in
+// flight. A host stays in the hosts set from its first queued URL until the
+// dispatcher finds its queue empty after the last lease was released.
+func (f *Frontier) Pending(ctx context.Context, hosts ...string) (bool, error) {
+	for _, h := range hosts {
+		_, err := f.rdb.ZScore(ctx, f.hostsKey(), strings.ToLower(h)).Result()
+		if err == nil {
+			return true, nil
+		}
+		if !errors.Is(err, redis.Nil) {
+			return false, err
+		}
+	}
+	return false, nil
 }
 
 // Idle reports whether no host has work queued or leased.

@@ -122,6 +122,7 @@ that list directly.
 | `stats [--no-graph]` | Counts |
 | `rebuild [--prefix p]` | Re-parse stored raw pages to regenerate the graph |
 | `config` | Validate and print the effective configuration (secrets redacted) |
+| `serve [--pipeline]` | Prospecting web app and API (see below); `--pipeline` also runs every crawl stage |
 
 ## Configuration
 
@@ -190,6 +191,93 @@ extracted_at}`.
 
 The graph schema and example queries are in
 [docs/graph-schema.md](docs/graph-schema.md).
+
+## Prospecting API
+
+`leadgraph serve` runs a web app and HTTP API that find leads for any
+business. Open `http://localhost:8080` in a browser, or use the API.
+
+1. **Details.** The user gives their website and, optionally, who they sell
+   to, a location name, a map pin with a radius (up to 50 km), how many leads
+   they want, what a lead must have (phone, email, website) and an exclude
+   list of existing customers (domains or phone numbers).
+2. **Understand.** The user's site is crawled (or read from the graph when
+   fresh) and a model (Claude, or a local Ollama model for testing) works out
+   what they sell, who buys it, keywords that identify such buyers, and
+   search queries.
+3. **Confirm.** The job stops at `awaiting_confirmation` with the plan:
+   matching companies already in the graph, and how many billed searches it
+   will run. The user edits the keywords and queries or accepts them; nothing
+   is searched or crawled before this. API clients can pass
+   `"auto_confirm": true` to skip the step.
+4. **Find, live.** Companies in the graph are matched first, then Google
+   Places (biased to the pin, results outside the circle dropped) and Brave
+   run the queries. Each lead appears as it is found; websites not in the
+   graph or older than `prospect.max_age` are crawled for emails, phones and
+   named contacts, and scores rise as they are read.
+5. **Download.** Qualified leads, best first, as Excel or CSV.
+
+Every lead gets a **score** from 0 to 100 and the reasons for it: target
+keywords it matches, phone, email, website, named contacts, branches
+(several listings of one business), Google reviews, and distance from the
+pin. Leads missing a required field are kept but marked unqualified and left
+out of downloads.
+
+```sh
+make serve                       # web app and API on :8080, plus every crawl stage
+open http://localhost:8080
+```
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /` | The web app |
+| `POST /v1/prospects` | Start a job: `domain` (required), `target`, `location`, `area` `{lat, lng, radius_km}`, `max_leads`, `require`, `exclude`, `auto_confirm` |
+| `GET /v1/prospects/{id}` | The job: status, profile, plan, scored targets with their graph data, counts |
+| `POST /v1/prospects/{id}/confirm` | Confirm the plan, optionally editing `target_keywords`, `places_queries`, `web_queries`, `max_leads` |
+| `GET /v1/prospects/{id}/events` | Server-sent events: the job each time it changes |
+| `GET /v1/prospects/{id}/leads.xlsx`, `leads.csv` | Qualified leads, best first |
+| `GET /v1/companies/{domain}` | What the graph holds for one domain, and whether it is fresh |
+
+Job states: `queued` → `profiling` → `awaiting_confirmation` → `queued` →
+`discovering` → `crawling` → `done` (or `failed`). Target states: `cached`,
+`crawling`, `crawled`, `partial` (still crawling at `prospect.crawl_timeout`;
+data keeps arriving), `failed`, `blocked`, `no_website`.
+
+With `LEADGRAPH_PROSPECT_API_KEY` set, `/v1` requests need it as a Bearer
+token or a `key` query parameter (the web app asks for it). Set it: every job
+can spend model and search credits.
+
+Keys: `LEADGRAPH_PROSPECT_CLAUDE_API_KEY` (or `ANTHROPIC_API_KEY`),
+`LEADGRAPH_PROSPECT_PLACES_API_KEY`, `LEADGRAPH_PROSPECT_BRAVE_API_KEY`. A
+source without a key is off; with neither, leads come from the graph only.
+For local testing without Claude, profile with a model served by Ollama:
+`LEADGRAPH_PROSPECT_PROFILER=ollama LEADGRAPH_PROSPECT_OLLAMA_MODEL=qwen2.5:7b-instruct`.
+Models under about 7B tend to describe the customer itself instead of its
+buyers; the confirm step is where to correct that.
+
+Notes:
+
+- **Google data in downloads.** Google's terms restrict storing and
+  exporting Places content. Places fields (name, phone, address, rating,
+  reviews, maps link, distance) are shown in the app but left out of
+  downloads unless `prospect.export_places_data` is true; downloads then
+  contain only what the crawler collected from businesses' own websites,
+  and leads known only from a listing are omitted. Places data is kept only
+  inside the job, which expires after `prospect.job_ttl`, and is never
+  written to the graph.
+- **Cost.** Each Google query fetches `prospect.places.pages_per_query` pages
+  of 20 places, each a billed request; the plan shows the total before the
+  user confirms. The customer profile is cached for `prospect.max_age`.
+- Jobs are queued in Redis and run by any `serve` process
+  (`prospect.workers` each). A job running when its process stops is marked
+  `failed` and must be submitted again.
+- Refreshing a stale company recrawls its homepage and well-known paths; for
+  deeper pages change `crawl.epoch`.
+- Claude requests send `fallbacks: "default"`, so a request declined by a
+  safety classifier is retried server-side on Anthropic's recommended model.
+
+`make prospect-demo` runs the whole flow against the bundled fixture sites
+(`acme.test`, `globex.test`) on port 8090 without touching the internet.
 
 ## Compliance and safety
 
@@ -311,6 +399,7 @@ internal/resolve     entity resolution stage
 internal/graph       Cypher, Neo4j sink, in-memory sink, migrations, writer stage
 internal/suppress    suppression list
 internal/erase       erasure across all stores
+internal/prospect    prospecting: profiling, confirm step, discovery, scoring, Excel export, API, web app
 internal/dlq         dead-letter tooling
 internal/metrics     Prometheus metrics
 internal/obs         logging and tracing setup

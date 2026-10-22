@@ -77,6 +77,13 @@ var (
 	DLQSize       = gauge("dlq_size", "Messages in the dead-letter stream.")
 	StreamHandled = counter("stream_messages_total", "Messages handled by outcome.", "stream", "outcome")
 	StreamDLQ     = counter("stream_dead_lettered_total", "Messages moved to the DLQ.", "stream")
+
+	// Prospecting.
+	ProspectJobs       = counter("prospect_jobs_total", "Prospecting jobs finished by status.", "status")
+	ProspectCache      = counter("prospect_cache_total", "Graph and profile lookups by outcome.", "kind", "outcome")
+	ProspectTargets    = counter("prospect_targets_total", "Target crawls finished by status.", "status")
+	ProspectDiscovered = counter("prospect_discovered_total", "Candidates returned by discovery sources.", "source")
+	ProspectLLM        = counter("prospect_llm_requests_total", "Profiling requests to the model by outcome.", "outcome")
 )
 
 func init() {

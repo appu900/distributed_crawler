@@ -31,6 +31,7 @@ type Config struct {
 	Queue     Queue     `yaml:"queue"`
 	Store     Store     `yaml:"store"`
 	Telemetry Telemetry `yaml:"telemetry"`
+	Prospect  Prospect  `yaml:"prospect"`
 }
 
 type Redis struct {
@@ -177,6 +178,87 @@ type Telemetry struct {
 	LogFormat    string `yaml:"log_format"`
 }
 
+// Claude configures the model that profiles a customer's company.
+type Claude struct {
+	// APIKey falls back to ANTHROPIC_API_KEY (or an `ant auth login`
+	// profile) when empty.
+	APIKey string `yaml:"api_key"`
+	Model  string `yaml:"model"`
+	// Effort is low, medium, high, xhigh or max.
+	Effort string `yaml:"effort"`
+	// MaxPages and MaxPageChars bound how much of the website is sent.
+	MaxPages     int `yaml:"max_pages"`
+	MaxPageChars int `yaml:"max_page_chars"`
+}
+
+// Ollama configures a local model served by Ollama, as an alternative to
+// Claude for development.
+type Ollama struct {
+	URL   string `yaml:"url"`
+	Model string `yaml:"model"`
+	// NumCtx is the context window requested; Ollama silently drops the
+	// start of prompts longer than this.
+	NumCtx  int           `yaml:"num_ctx"`
+	Timeout time.Duration `yaml:"timeout"`
+}
+
+// Places configures the Google Places API (Text Search) source.
+type Places struct {
+	// APIKey enables the source; empty disables it.
+	APIKey string `yaml:"api_key"`
+	// RegionCode biases results to a country (CLDR code, e.g. "IN").
+	RegionCode string `yaml:"region_code"`
+	MaxQueries int    `yaml:"max_queries"`
+	// PagesPerQuery is how many result pages (20 places each) a query may
+	// fetch; every page is a billed request.
+	PagesPerQuery int `yaml:"pages_per_query"`
+}
+
+// Brave configures the Brave Search API source.
+type Brave struct {
+	// APIKey enables the source; empty disables it.
+	APIKey string `yaml:"api_key"`
+	// Country biases results to a country (two-letter code, e.g. "IN").
+	Country    string `yaml:"country"`
+	MaxQueries int    `yaml:"max_queries"`
+}
+
+// Prospect configures the prospecting API (leadgraph serve).
+type Prospect struct {
+	ListenAddr string `yaml:"listen_addr"`
+	// APIKey, if set, is required as a Bearer token on every request.
+	APIKey string `yaml:"api_key"`
+	// MaxAge is how old stored company data may be before it is recrawled.
+	MaxAge time.Duration `yaml:"max_age"`
+	// MaxTargets caps the target companies collected per job.
+	MaxTargets int `yaml:"max_targets"`
+	// DefaultLeads is the number of leads a job delivers when the request
+	// does not say; requests may ask for up to MaxTargets.
+	DefaultLeads int `yaml:"default_leads"`
+	// ExportPlacesData puts Google Places fields (name, phone, address,
+	// rating, maps link) into downloaded files. Google's terms restrict
+	// storing and exporting Places content, so it is off by default and
+	// those fields are shown only in the app.
+	ExportPlacesData bool `yaml:"export_places_data"`
+	// CrawlTimeout is how long a job waits for its crawls.
+	CrawlTimeout time.Duration `yaml:"crawl_timeout"`
+	// SettleTime is how long a domain must show no activity, with nothing
+	// queued, before its crawl counts as finished.
+	SettleTime time.Duration `yaml:"settle_time"`
+	JobTTL     time.Duration `yaml:"job_ttl"`
+	// Workers is the number of jobs run at once per process.
+	Workers int `yaml:"workers"`
+	// SkipDomains are never treated as target companies: directories,
+	// marketplaces and social networks that list businesses.
+	SkipDomains []string `yaml:"skip_domains"`
+	// Profiler is the model that profiles customers: claude or ollama.
+	Profiler string `yaml:"profiler"`
+	Claude   Claude `yaml:"claude"`
+	Ollama   Ollama `yaml:"ollama"`
+	Places   Places `yaml:"places"`
+	Brave    Brave  `yaml:"brave"`
+}
+
 // Default returns the configuration with every limit at its default.
 func Default() Config {
 	return Config{
@@ -210,6 +292,24 @@ func Default() Config {
 		},
 		Store:     Store{BatchRecords: 200, BatchBytes: 16 << 20, FlushInterval: 2 * time.Second},
 		Telemetry: Telemetry{MetricsAddr: ":9108", ServiceName: "leadgraph", LogLevel: "info", LogFormat: "json"},
+		Prospect: Prospect{
+			ListenAddr: ":8080", MaxAge: 30 * 24 * time.Hour, MaxTargets: 500, DefaultLeads: 100, CrawlTimeout: 10 * time.Minute,
+			SettleTime: 15 * time.Second, JobTTL: 24 * time.Hour, Workers: 4,
+			SkipDomains: []string{
+				"google.com", "facebook.com", "instagram.com", "linkedin.com", "x.com", "twitter.com", "youtube.com",
+				"wikipedia.org", "reddit.com", "quora.com", "medium.com", "pinterest.com", "yelp.com", "tripadvisor.com",
+				"booking.com", "airbnb.com", "amazon.com", "amazon.in", "flipkart.com", "justdial.com", "sulekha.com",
+				"indiamart.com", "tradeindia.com", "magicbricks.com", "99acres.com", "nobroker.in", "housing.com",
+				"zolostays.com", "stanzaliving.com", "makemytrip.com", "goibibo.com", "zomato.com", "swiggy.com",
+				"practo.com", "glassdoor.com", "indeed.com", "naukri.com", "crunchbase.com", "yellowpages.com",
+				"clutch.co", "g2.com", "trustpilot.com",
+			},
+			Profiler: "claude",
+			Claude:   Claude{Model: "claude-opus-5-5", Effort: "medium", MaxPages: 6, MaxPageChars: 6000},
+			Ollama:   Ollama{URL: "http://localhost:11434", NumCtx: 16384, Timeout: 5 * time.Minute},
+			Places:   Places{MaxQueries: 3, PagesPerQuery: 1},
+			Brave:    Brave{MaxQueries: 3},
+		},
 	}
 }
 
@@ -433,6 +533,46 @@ func (c Config) Validate() error {
 	}
 	if f := c.Telemetry.LogFormat; f != "json" && f != "text" {
 		bad("telemetry.log_format must be json or text")
+	}
+	pr := c.Prospect
+	if pr.ListenAddr == "" {
+		bad("prospect.listen_addr is required")
+	}
+	posDur("prospect.max_age", pr.MaxAge)
+	posDur("prospect.crawl_timeout", pr.CrawlTimeout)
+	posDur("prospect.settle_time", pr.SettleTime)
+	posDur("prospect.job_ttl", pr.JobTTL)
+	positive("prospect.max_targets", int64(pr.MaxTargets))
+	if pr.DefaultLeads <= 0 || pr.DefaultLeads > pr.MaxTargets {
+		bad("prospect.default_leads must be in 1..prospect.max_targets")
+	}
+	if pr.Places.PagesPerQuery < 1 || pr.Places.PagesPerQuery > 3 {
+		bad("prospect.places.pages_per_query must be in 1..3 (Google returns at most 60 places per query)")
+	}
+	positive("prospect.workers", int64(pr.Workers))
+	positive("prospect.claude.max_pages", int64(pr.Claude.MaxPages))
+	positive("prospect.claude.max_page_chars", int64(pr.Claude.MaxPageChars))
+	switch pr.Profiler {
+	case "claude":
+		if pr.Claude.Model == "" {
+			bad("prospect.claude.model is required")
+		}
+	case "ollama":
+		if pr.Ollama.URL == "" || pr.Ollama.Model == "" {
+			bad("prospect.ollama.url and prospect.ollama.model are required when prospect.profiler is ollama")
+		}
+		positive("prospect.ollama.num_ctx", int64(pr.Ollama.NumCtx))
+		posDur("prospect.ollama.timeout", pr.Ollama.Timeout)
+	default:
+		bad("prospect.profiler must be claude or ollama")
+	}
+	switch pr.Claude.Effort {
+	case "low", "medium", "high", "xhigh", "max":
+	default:
+		bad("prospect.claude.effort must be low, medium, high, xhigh or max")
+	}
+	if pr.Places.MaxQueries < 0 || pr.Brave.MaxQueries < 0 {
+		bad("prospect.places.max_queries and prospect.brave.max_queries must be >= 0")
 	}
 	if len(errs) == 0 {
 		return nil

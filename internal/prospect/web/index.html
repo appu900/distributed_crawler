@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LeadGraph Prospecting</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5f6b7a; --line: #e2e6eb;
+    --accent: #1f6feb; --accent-text: #ffffff; --good: #1a7f37; --warn: #9a6700; --bad: #cf222e;
+    --chip: #eef3fb;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1216; --card: #171b21; --text: #e6e9ee; --muted: #9aa5b4; --line: #2a313a;
+      --accent: #4c8dff; --accent-text: #0b0d10; --good: #3fb950; --warn: #d29922; --bad: #f85149;
+      --chip: #1d2735;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+  p.lead { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  label { display: block; font-weight: 600; margin: 0 0 6px; }
+  .hint { font-weight: 400; color: var(--muted); font-size: 13px; }
+  input[type=text], input[type=password], textarea, select {
+    width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--bg); color: var(--text); font: inherit;
+  }
+  textarea { min-height: 70px; resize: vertical; }
+  .field { margin-bottom: 14px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  .checks label { display: inline-flex; gap: 6px; font-weight: 400; margin-right: 14px; }
+  #map { height: 300px; border-radius: 8px; border: 1px solid var(--line); }
+  button { font: inherit; border-radius: 7px; padding: 9px 16px; cursor: pointer; border: 1px solid var(--line);
+           background: var(--card); color: var(--text); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  .status { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--warn); animation: pulse 1.2s infinite; }
+  .dot.done { background: var(--good); animation: none; }
+  .dot.failed { background: var(--bad); animation: none; }
+  @keyframes pulse { 50% { opacity: .3; } }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; color: var(--muted); margin-top: 8px; }
+  .stats b { color: var(--text); }
+  .warn { color: var(--warn); font-size: 14px; margin-top: 8px; }
+  .error { color: var(--bad); font-weight: 600; }
+  .hidden { display: none !important; }
+  dl { display: grid; grid-template-columns: 170px 1fr; gap: 6px 14px; margin: 0 0 16px; }
+  @media (max-width: 760px) { dl { grid-template-columns: 1fr; } }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .plan { background: var(--chip); border-radius: 8px; padding: 12px 14px; margin: 12px 0; }
+  .table-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 8px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; white-space: nowrap; }
+  td.why { color: var(--muted); min-width: 220px; }
+  .score { display: inline-block; min-width: 36px; text-align: center; padding: 2px 6px; border-radius: 6px;
+           font-weight: 700; background: var(--chip); }
+  .score.hi { background: var(--good); color: #fff; }
+  .score.mid { background: var(--warn); color: #fff; }
+  .tag { font-size: 12px; color: var(--muted); }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Find leads for your business</h1>
+  <p class="lead">Tell us your website and who you sell to. We work out what you do, show you the plan, then find and score matching businesses live.</p>
+
+  <!-- Step 1: details -->
+  <section id="step-form" class="card">
+    <h2>1. Your details</h2>
+    <form id="form">
+      <div class="grid">
+        <div>
+          <div class="field">
+            <label for="domain">Your website</label>
+            <input id="domain" type="text" placeholder="yourcompany.com" required>
+          </div>
+          <div class="field">
+            <label for="target">Who do you sell to? <span class="hint">optional, we infer it from your site</span></label>
+            <input id="target" type="text" placeholder="e.g. PG and hostel owners, dental clinics, gyms">
+          </div>
+          <div class="field">
+            <label for="location">Location <span class="hint">city or area name</span></label>
+            <input id="location" type="text" placeholder="e.g. Bengaluru">
+          </div>
+          <div class="field row">
+            <div style="flex:1">
+              <label for="leads">How many leads</label>
+              <select id="leads">
+                <option>25</option><option>50</option><option selected>100</option><option>200</option><option>500</option>
+              </select>
+            </div>
+            <div style="flex:1">
+              <label for="radius">Radius <span class="hint" id="radius-out">5 km</span></label>
+              <input id="radius" type="range" min="1" max="50" value="5" style="width:100%">
+            </div>
+          </div>
+          <div class="field checks">
+            <label style="font-weight:600;display:block">Leads must have</label>
+            <label><input type="checkbox" value="phone" class="req"> phone</label>
+            <label><input type="checkbox" value="email" class="req"> email</label>
+            <label><input type="checkbox" value="website" class="req"> website</label>
+          </div>
+        </div>
+        <div>
+          <div class="field">
+            <label>Area <span class="hint">click the map to drop a pin (optional)</span></label>
+            <div id="map"></div>
+            <div class="row" style="margin-top:8px">
+              <button type="button" id="locate">Use my location</button>
+              <button type="button" id="clear-pin">Clear pin</button>
+              <span class="hint" id="pin-out">No pin: searching by location name only</span>
+            </div>
+          </div>
+          <div class="field">
+            <label for="exclude">Exclude <span class="hint">existing customers: one domain or phone per line</span></label>
+            <textarea id="exclude" placeholder="acme.com&#10;+91 98765 43210"></textarea>
+          </div>
+          <div class="field">
+            <label for="key">API key <span class="hint">only if the server requires one</span></label>
+            <input id="key" type="password" autocomplete="off">
+          </div>
+        </div>
+      </div>
+      <div class="row">
+        <button class="primary" type="submit" id="submit">Understand my business</button>
+        <span class="error" id="form-error"></span>
+      </div>
+    </form>
+  </section>
+
+  <!-- Live status -->
+  <section id="step-status" class="card hidden">
+    <div class="status"><span class="dot" id="dot"></span><span id="status-text">Starting…</span></div>
+    <div class="stats" id="stats"></div>
+    <div class="warn" id="warnings"></div>
+    <div class="error" id="job-error"></div>
+  </section>
+
+  <!-- Step 2: confirm -->
+  <section id="step-confirm" class="card hidden">
+    <h2>2. Check what we understood</h2>
+    <dl>
+      <dt>Your company</dt><dd id="c-name"></dd>
+      <dt>What you sell</dt><dd id="c-summary"></dd>
+      <dt>Who we'll look for</dt><dd id="c-target"></dd>
+    </dl>
+    <div class="field">
+      <label for="c-keywords">Keywords that identify a lead <span class="hint">comma separated</span></label>
+      <input id="c-keywords" type="text">
+    </div>
+    <div class="grid">
+      <div class="field">
+        <label for="c-places">Google Maps searches <span class="hint">one per line</span></label>
+        <textarea id="c-places"></textarea>
+      </div>
+      <div class="field">
+        <label for="c-web">Web searches <span class="hint">one per line</span></label>
+        <textarea id="c-web"></textarea>
+      </div>
+    </div>
+    <div class="plan" id="c-plan"></div>
+    <div class="row">
+      <button class="primary" id="confirm">Looks right, find leads</button>
+      <button id="restart">Start over</button>
+      <span class="error" id="confirm-error"></span>
+    </div>
+  </section>
+
+  <!-- Step 3: results -->
+  <section id="step-results" class="card hidden">
+    <div class="row" style="justify-content:space-between;margin-bottom:12px">
+      <h2 style="margin:0">3. Leads</h2>
+      <div class="row">
+        <button id="dl-xlsx" disabled>Download Excel</button>
+        <button id="dl-csv" disabled>Download CSV</button>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Score</th><th>Business</th><th>Phone</th><th>Email</th><th>Why</th><th>Status</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <p class="hint" id="results-note"></p>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  // Every value from the server is untrusted (it comes from crawled
+  // websites), so the page only ever inserts it as text.
+  const el = (tag, props = {}, ...children) => {
+    const n = document.createElement(tag);
+    Object.assign(n, props);
+    for (const c of children) n.append(c instanceof Node ? c : document.createTextNode(c ?? ""));
+    return n;
+  };
+
+  const store = {
+    get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+    set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  };
+  $("key").value = store.get("lg-key");
+
+  // Map with a pin and radius circle.
+  const map = L.map("map").setView([20.6, 78.9], 4);
+  L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19, attribution: "&copy; OpenStreetMap contributors",
+  }).addTo(map);
+  let pin = null, circle = null;
+  const radiusKm = () => Number($("radius").value);
+  const drawPin = (latlng) => {
+    if (!pin) { pin = L.marker(latlng).addTo(map); circle = L.circle(latlng, { radius: radiusKm() * 1000 }).addTo(map); }
+    pin.setLatLng(latlng); circle.setLatLng(latlng); circle.setRadius(radiusKm() * 1000);
+    map.fitBounds(circle.getBounds(), { maxZoom: 15 });
+    $("pin-out").textContent = `${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)} · ${radiusKm()} km`;
+  };
+  map.on("click", (e) => drawPin(e.latlng));
+  $("radius").addEventListener("input", () => {
+    $("radius-out").textContent = radiusKm() + " km";
+    if (pin) drawPin(pin.getLatLng());
+  });
+  $("locate").addEventListener("click", () => {
+    navigator.geolocation?.getCurrentPosition(
+      (p) => drawPin(L.latLng(p.coords.latitude, p.coords.longitude)),
+      () => { $("pin-out").textContent = "Could not get your location"; });
+  });
+  $("clear-pin").addEventListener("click", () => {
+    if (pin) { map.removeLayer(pin); map.removeLayer(circle); pin = circle = null; }
+    $("pin-out").textContent = "No pin: searching by location name only";
+  });
+
+  const key = () => $("key").value.trim();
+  const withKey = (path) => key() ? `${path}${path.includes("?") ? "&" : "?"}key=${encodeURIComponent(key())}` : path;
+  async function api(method, path, body) {
+    const res = await fetch(path, {
+      method, headers: Object.assign({ "Content-Type": "application/json" }, key() ? { Authorization: "Bearer " + key() } : {}),
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    return data;
+  }
+
+  const STATUS = {
+    queued: "Waiting for a worker…",
+    profiling: "Reading your website and understanding your business…",
+    awaiting_confirmation: "Please check the plan below",
+    discovering: "Searching for matching businesses…",
+    crawling: "Visiting their websites for emails and contacts…",
+    done: "Done",
+    failed: "Failed",
+  };
+  let jobId = null, stream = null;
+
+  function show(id, on) { $(id).classList.toggle("hidden", !on); }
+
+  function listen() {
+    stream?.close();
+    stream = new EventSource(withKey(`/v1/prospects/${jobId}/events`));
+    stream.addEventListener("job", (e) => render(JSON.parse(e.data)));
+    stream.addEventListener("error", () => {
+      // The server closes the stream when the job finishes or waits for
+      // confirmation; anything else is retried by the browser.
+      if (stream.readyState === EventSource.CLOSED) stream = null;
+    });
+  }
+
+  function render(job) {
+    show("step-status", true);
+    const dot = $("dot");
+    dot.className = "dot" + (job.status === "done" ? " done" : job.status === "failed" ? " failed" : "");
+    $("status-text").textContent = STATUS[job.status] || job.status;
+    $("job-error").textContent = job.error || "";
+    $("warnings").textContent = (job.warnings || []).join(" · ");
+    if (job.status === "done" || job.status === "failed" || job.status === "awaiting_confirmation") { stream?.close(); stream = null; }
+
+    if (job.status === "awaiting_confirmation" && !job.confirmed) renderConfirm(job);
+    if (job.confirmed) { show("step-confirm", false); renderResults(job); }
+    if (job.status === "failed") $("submit").disabled = false;
+  }
+
+  function renderConfirm(job) {
+    show("step-confirm", true);
+    const p = job.profile || {};
+    $("c-name").textContent = p.company_name || job.domain;
+    $("c-summary").textContent = p.summary || "";
+    $("c-target").textContent = p.target_summary || "";
+    $("c-keywords").value = (p.target_keywords || []).join(", ");
+    $("c-places").value = (p.places_queries || []).join("\n");
+    $("c-web").value = (p.web_queries || []).join("\n");
+    const plan = job.plan || {};
+    const searches = Object.entries(plan.searches || {}).map(([k, v]) => `${v} ${k.replace("_", " ")}`).join(", ");
+    $("c-plan").replaceChildren(
+      el("div", {}, el("b", {}, `${plan.max_leads ?? "?"} leads`), " requested · ",
+        el("b", {}, `${plan.known_matches ?? 0}`), " matching businesses already in our database (free)"),
+      el("div", {}, searches
+        ? `Up to ${plan.new_leads_up_to} new candidates from ${searches} search request(s)`
+        : "No search API is configured: leads come from our database only"));
+  }
+
+  function renderResults(job) {
+    show("step-results", true);
+    const c = job.counts || {};
+    $("stats").replaceChildren(
+      el("span", {}, el("b", {}, String(c.qualified || 0)), " qualified leads"),
+      el("span", {}, el("b", {}, String((job.targets || []).length)), " found"),
+      el("span", {}, el("b", {}, String(c.crawling || 0)), " websites still being read"),
+      el("span", {}, el("b", {}, String((c.cached || 0))), " served from database"));
+    const max = job.request?.max_leads || 100;
+    const rows = (job.targets || []).filter((t) => t.qualified).slice(0, max).map((t) => {
+      const phones = [...(t.company?.phones || []), ...(t.place?.phone ? [t.place.phone] : [])];
+      const emails = [...new Set([...(t.company?.emails || []).map((e) => e.address),
+        ...(t.company?.people || []).flatMap((p) => p.emails || [])])];
+      const cls = t.score >= 60 ? "score hi" : t.score >= 35 ? "score mid" : "score";
+      const name = el("td", {}, el("div", {}, t.name || t.domain || "—"));
+      if (t.domain) {
+        name.append(el("div", {}, el("a", { href: "https://" + t.domain, target: "_blank", rel: "noopener noreferrer" }, t.domain)));
+      }
+      if (t.place?.address) name.append(el("div", { className: "tag" }, t.place.address));
+      return el("tr", {},
+        el("td", {}, el("span", { className: cls }, String(t.score))),
+        name,
+        el("td", {}, phones.slice(0, 2).join(", ") || "—"),
+        el("td", {}, emails.slice(0, 2).join(", ") || "—"),
+        el("td", { className: "why" }, (t.why || []).join("; ")),
+        el("td", { className: "tag" }, t.status));
+    });
+    $("rows").replaceChildren(...rows);
+    const ready = job.status === "crawling" || job.status === "done";
+    $("dl-xlsx").disabled = $("dl-csv").disabled = !ready;
+    $("results-note").textContent = job.status === "done"
+      ? "Finished. Downloads contain the qualified leads, best first."
+      : "Leads appear as they are found; scores rise as websites are read. You can download at any time.";
+  }
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    $("form-error").textContent = "";
+    store.set("lg-key", key());
+    const body = {
+      domain: $("domain").value.trim(),
+      target: $("target").value.trim(),
+      location: $("location").value.trim(),
+      max_leads: Number($("leads").value),
+      require: [...document.querySelectorAll(".req:checked")].map((c) => c.value),
+      exclude: $("exclude").value.split("\n").map((s) => s.trim()).filter(Boolean),
+    };
+    if (pin) { const ll = pin.getLatLng(); body.area = { lat: ll.lat, lng: ll.lng, radius_km: radiusKm() }; }
+    $("submit").disabled = true;
+    try {
+      const job = await api("POST", "/v1/prospects", body);
+      jobId = job.id;
+      show("step-confirm", false); show("step-results", false);
+      render(job); listen();
+    } catch (err) {
+      $("form-error").textContent = err.message;
+      $("submit").disabled = false;
+    }
+  });
+
+  $("confirm").addEventListener("click", async () => {
+    $("confirm-error").textContent = "";
+    $("confirm").disabled = true;
+    const lines = (id) => $(id).value.split("\n").map((s) => s.trim()).filter(Boolean);
+    try {
+      const job = await api("POST", `/v1/prospects/${jobId}/confirm`, {
+        target_keywords: $("c-keywords").value.split(",").map((s) => s.trim()).filter(Boolean),
+        places_queries: lines("c-places"),
+        web_queries: lines("c-web"),
+      });
+      render(job); listen();
+    } catch (err) {
+      $("confirm-error").textContent = err.message;
+      $("confirm").disabled = false;
+    }
+  });
+
+  $("restart").addEventListener("click", () => {
+    stream?.close(); jobId = null;
+    ["step-status", "step-confirm", "step-results"].forEach((id) => show(id, false));
+    $("submit").disabled = false; $("confirm").disabled = false;
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+
+  const download = (fmt) => { window.location = withKey(`/v1/prospects/${jobId}/leads.${fmt}`); };
+  $("dl-xlsx").addEventListener("click", () => download("xlsx"));
+  $("dl-csv").addEventListener("click", () => download("csv"));
+})();
+</script>
+</body>
+</html>

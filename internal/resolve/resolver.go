@@ -208,14 +208,17 @@ func (r *Resolver) Resolve(ctx context.Context, ex *model.Extraction) (*model.Gr
 		"status": pageScalar(ex.Status), "fetched_at": pageScalar(ex.FetchedAt.UTC().Format(time.RFC3339Nano)),
 		"skip_reason": pageScalar(ex.SkipReason),
 	}
+	if !failed && ex.RawKey != "" {
+		// Unchanged content was still stored again: point at the newest copy.
+		page["content_hash"] = pageScalar(ex.ContentHash)
+		page["raw_key"] = pageScalar(ex.RawKey)
+		page["raw_offset"] = pageScalar(ex.RawOffset)
+		page["raw_length"] = pageScalar(ex.RawLength)
+	}
 	if !ex.Unchanged {
 		page["type"] = pageScalar(string(ex.PageType))
 		if !failed {
-			page["content_hash"] = pageScalar(ex.ContentHash)
 			page["title"] = pageScalar(ex.Title)
-			page["raw_key"] = pageScalar(ex.RawKey)
-			page["raw_offset"] = pageScalar(ex.RawOffset)
-			page["raw_length"] = pageScalar(ex.RawLength)
 			page["extract_key"] = pageScalar(ex.ExtractKey)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -30,6 +31,8 @@ import (
 	"github.com/appu/leadgraph/internal/robots"
 	"github.com/appu/leadgraph/internal/store"
 	"github.com/appu/leadgraph/internal/suppress"
+	"github.com/appu/leadgraph/internal/urlx"
+	"github.com/appu/leadgraph/pkg/model"
 )
 
 // Deps are the external systems a pipeline runs against. Blob and Graph may
@@ -230,6 +233,13 @@ func (p *Pipeline) RunWrite(ctx context.Context) error {
 	w.OnPurge = func(ctx context.Context, rep graph.EraseReport) {
 		if _, _, err := p.Erase.CleanupPages(ctx, rep.Pages); err != nil {
 			p.Log.Warn("removing stored pages of a purged company failed", "error", err)
+		}
+	}
+	w.OnCommit = func(ctx context.Context, muts []*model.GraphMutation) {
+		for _, mut := range muts {
+			if u, err := url.Parse(mut.SourceURL); err == nil && u.Host != "" {
+				p.Frontier.Touch(ctx, urlx.Registrable(u.Hostname()))
+			}
 		}
 	}
 	return w.Run(ctx)

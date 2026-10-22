@@ -332,8 +332,9 @@ func TestRecrawlIsIdempotent(t *testing.T) {
 	if w.site.Total() != hits {
 		t.Errorf("re-seeding in the same epoch made %d new requests", w.site.Total()-hits)
 	}
+	rawBefore := w.mem.Node(model.LabelPage, "http://acme.test/").Value("raw_key")
 	// A new epoch re-fetches, finds identical content, and changes nothing
-	// but timestamps.
+	// but timestamps and the pointer to the newest stored copy.
 	cfg := w.cfg
 	cfg.Crawl.Epoch = "2"
 	pipelinetest.Crawl(t, w.pipeline(cfg), pipelinetest.Seeds...)
@@ -357,6 +358,9 @@ func TestRecrawlIsIdempotent(t *testing.T) {
 	home := w.mem.Node(model.LabelPage, "http://acme.test/")
 	if !home.LastSeen.After(home.FirstSeen) {
 		t.Errorf("recrawl should advance last_seen: first=%v last=%v", home.FirstSeen, home.LastSeen)
+	}
+	if raw := home.Value("raw_key"); raw == nil || raw == "" || raw == rawBefore {
+		t.Errorf("unchanged page should point at its newest raw record: before %v, after %v", rawBefore, raw)
 	}
 }
 

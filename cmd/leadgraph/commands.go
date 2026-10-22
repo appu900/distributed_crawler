@@ -622,6 +622,10 @@ func (a *app) configCmd() *cobra.Command {
 			redact(&c.Neo4j.Password)
 			redact(&c.S3.AccessKey)
 			redact(&c.S3.SecretKey)
+			redact(&c.Prospect.APIKey)
+			redact(&c.Prospect.Claude.APIKey)
+			redact(&c.Prospect.Places.APIKey)
+			redact(&c.Prospect.Brave.APIKey)
 			out, err := yaml.Marshal(c)
 			if err != nil {
 				return err

@@ -110,3 +110,81 @@ telemetry:
   service_name: leadgraph
   log_level: info
   log_format: json
+
+# The prospecting API (`leadgraph serve`): profile a customer's company from its
+# website, discover target companies, and serve them from the graph when fresh.
+prospect:
+  listen_addr: ":8080"
+  api_key: ""               # Bearer token required on every request; empty = no auth
+  max_age: 720h             # stored company data younger than this is served without crawling
+  max_targets: 500          # most leads a job may collect
+  default_leads: 100        # leads delivered when a request does not say
+  export_places_data: false # put Google Places fields in downloads (check Google's terms first)
+  crawl_timeout: 10m        # how long a job waits for its crawls
+  settle_time: 15s          # quiet period after which a domain's crawl counts as finished
+  job_ttl: 24h              # how long job results are kept
+  workers: 4                # jobs run at once per process
+  skip_domains:             # directories, marketplaces and social networks, never targets
+    - google.com
+    - facebook.com
+    - instagram.com
+    - linkedin.com
+    - x.com
+    - twitter.com
+    - youtube.com
+    - wikipedia.org
+    - reddit.com
+    - quora.com
+    - medium.com
+    - pinterest.com
+    - yelp.com
+    - tripadvisor.com
+    - booking.com
+    - airbnb.com
+    - amazon.com
+    - amazon.in
+    - flipkart.com
+    - justdial.com
+    - sulekha.com
+    - indiamart.com
+    - tradeindia.com
+    - magicbricks.com
+    - 99acres.com
+    - nobroker.in
+    - housing.com
+    - zolostays.com
+    - stanzaliving.com
+    - makemytrip.com
+    - goibibo.com
+    - zomato.com
+    - swiggy.com
+    - practo.com
+    - glassdoor.com
+    - indeed.com
+    - naukri.com
+    - crunchbase.com
+    - yellowpages.com
+    - clutch.co
+    - g2.com
+    - trustpilot.com
+  profiler: claude          # claude, or ollama for a local model
+  claude:
+    api_key: ""             # empty = ANTHROPIC_API_KEY or an `ant auth login` profile
+    model: claude-opus-5-5
+    effort: medium          # low, medium, high, xhigh, max
+    max_pages: 6            # pages of the customer's site sent to the model
+    max_page_chars: 6000    # characters per page (also used with ollama)
+  ollama:                   # local model; used when profiler is ollama
+    url: http://localhost:11434
+    model: ""               # e.g. qwen2.5:7b-instruct (see `ollama list`)
+    num_ctx: 16384          # context window; longer prompts lose their start
+    timeout: 5m
+  places:                   # Google Places API (Text Search); empty api_key disables
+    api_key: ""
+    region_code: ""         # e.g. IN
+    max_queries: 3
+    pages_per_query: 1      # 20 places per page, each page billed; at most 3
+  brave:                    # Brave Search API; empty api_key disables
+    api_key: ""
+    country: ""             # e.g. IN
+    max_queries: 3
