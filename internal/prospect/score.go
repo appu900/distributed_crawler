@@ -68,12 +68,43 @@ func nameKey(name string) string {
 	return words[0] + words[1]
 }
 
+// branchIndex counts, across a job's targets, how many share each name key,
+// phone number and brand word.
+type branchIndex struct {
+	name, phone, brand map[string]int
+}
+
+func newBranchIndex(targets []*Target) branchIndex {
+	idx := branchIndex{name: map[string]int{}, phone: map[string]int{}, brand: map[string]int{}}
+	for _, t := range targets {
+		if k := nameKey(t.Name); k != "" {
+			idx.name[k]++
+		}
+		if k := brandKey(t.Name); k != "" {
+			idx.brand[k]++
+		}
+		for _, k := range t.phoneKeys(true) {
+			idx.phone[k]++
+		}
+	}
+	return idx
+}
+
 // branches counts the listings that look like one business: places sharing
-// its website, or other targets sharing its name.
-func branches(t *Target, byName map[string]int) int {
+// its website, other targets sharing its name or its distinctive brand word
+// ("Urbanite Corporate PG" and "Urbanite Castle"), or other targets sharing
+// a phone number. One owner answering the phone for several PGs is the
+// strongest sign of a multi-property operator.
+func branches(t *Target, idx branchIndex) int {
 	n := max(t.Listings, 1)
 	if k := nameKey(t.Name); k != "" {
-		n = max(n, byName[k])
+		n = max(n, idx.name[k])
+	}
+	if k := brandKey(t.Name); k != "" {
+		n = max(n, idx.brand[k])
+	}
+	for _, k := range t.phoneKeys(true) {
+		n = max(n, idx.phone[k])
 	}
 	return n
 }
@@ -81,14 +112,9 @@ func branches(t *Target, byName map[string]int) int {
 // scoreTargets scores every target, marks those meeting the request's
 // requirements, and sorts qualified targets first, best first.
 func scoreTargets(job *Job) {
-	byName := map[string]int{}
+	idx := newBranchIndex(job.Targets)
 	for _, t := range job.Targets {
-		if k := nameKey(t.Name); k != "" {
-			byName[k]++
-		}
-	}
-	for _, t := range job.Targets {
-		t.Score, t.Why = scoreTarget(t, job, branches(t, byName))
+		t.Score, t.Why = scoreTarget(t, job, branches(t, idx))
 		t.Missing = nil
 		site, listing := t.phones()
 		for _, r := range job.Request.Require {

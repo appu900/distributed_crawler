@@ -1,0 +1,15 @@
+# Overrides for finding PG, hostel and co-living operators in India.
+# Use with: leadgraph --config config.india-pg.example.yaml serve --pipeline
+# Everything not set here keeps its default (see config.example.yaml).
+
+extract:
+  default_region: IN        # national numbers like 090400 40027 parse as Indian
+
+prospect:
+  export_places_data: false # true puts Google Places fields in downloads; check Google's terms first
+  places:
+    region_code: IN
+    max_queries: 4          # one per search term of `prospect-areas` (PG, boys hostel, girls hostel, co-living)
+    pages_per_query: 3      # up to 60 places per query; each page is billed
+  brave:
+    country: IN

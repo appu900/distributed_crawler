@@ -123,6 +123,7 @@ that list directly.
 | `rebuild [--prefix p]` | Re-parse stored raw pages to regenerate the graph |
 | `config` | Validate and print the effective configuration (secrets redacted) |
 | `serve [--pipeline]` | Prospecting web app and API (see below); `--pipeline` also runs every crawl stage |
+| `prospect-areas --city C --areas-file f [--out x.xlsx]` | One prospecting job per locality against a running `serve`, merged into one operator list (see below) |
 
 ## Configuration
 
@@ -236,6 +237,7 @@ open http://localhost:8080
 | `POST /v1/prospects/{id}/confirm` | Confirm the plan, optionally editing `target_keywords`, `places_queries`, `web_queries`, `max_leads` |
 | `GET /v1/prospects/{id}/events` | Server-sent events: the job each time it changes |
 | `GET /v1/prospects/{id}/leads.xlsx`, `leads.csv` | Qualified leads, best first |
+| `GET /v1/prospects/{id}/operators.xlsx`, `operators.csv` | Qualified leads grouped by operator (shared phone or website), largest first |
 | `GET /v1/companies/{domain}` | What the graph holds for one domain, and whether it is fresh |
 
 Job states: `queued` → `profiling` → `awaiting_confirmation` → `queued` →
@@ -278,6 +280,33 @@ Notes:
 
 `make prospect-demo` runs the whole flow against the bundled fixture sites
 (`acme.test`, `globex.test`) on port 8090 without touching the internet.
+
+### Finding multi-property operators (PGs, hostels, co-living)
+
+One owner often runs several PGs under different names, so the useful unit
+for sales is the **operator**, not the listing. Leads that share a phone
+number (from the website, or from the Google listing) or a website are
+grouped into one operator; branch scoring also counts listings that share a
+distinctive brand word ("Urbanite Corporate PG" and "Urbanite Castle").
+
+To sweep a whole city locality by locality:
+
+```sh
+leadgraph --config config.india-pg.example.yaml serve --pipeline   # in one terminal
+leadgraph --config config.india-pg.example.yaml prospect-areas \
+  --city Bhubaneswar --areas-file areas.bbsr.example.txt \
+  --exclude-file existing-customers.txt --out bbsr-operators.xlsx
+```
+
+Each locality runs one job whose Google Places queries are the search terms
+(`--terms`, default PG, boys hostel, girls hostel, co-living) in that
+locality, so 14 localities × 4 terms × 3 pages is up to 168 billed requests.
+Leads are merged across jobs and written largest operator first.
+
+Most small PGs have no website, so without `prospect.export_places_data`
+(server) and `--include-google` (CLI) such leads are left out of files, as
+everywhere else; they still appear in the web app. Check Google's terms
+before turning those on.
 
 ## Compliance and safety
 
