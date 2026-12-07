@@ -31,6 +31,7 @@ var indexHTML []byte
 //	POST /v1/prospects/{id}/confirm       confirm (and edit) the plan -> 202 job
 //	GET  /v1/prospects/{id}/events        server-sent events: the job each time it changes
 //	GET  /v1/prospects/{id}/leads.xlsx    qualified leads as a spreadsheet (also leads.csv)
+//	GET  /v1/prospects/{id}/operators.xlsx  qualified leads grouped by operator (also operators.csv)
 //	GET  /v1/companies/{domain}           what the graph holds for a domain
 //	GET  /healthz
 //
@@ -83,17 +84,21 @@ func Handler(s *Service, apiKey string, log *slog.Logger) http.Handler {
 		events(w, r, s, log)
 	})
 	mux.HandleFunc("GET /v1/prospects/{id}/{file}", func(w http.ResponseWriter, r *http.Request) {
-		format := ""
+		format, export := "", s.Export
 		switch r.PathValue("file") {
 		case "leads.xlsx":
 			format = FormatXLSX
 		case "leads.csv":
 			format = FormatCSV
+		case "operators.xlsx":
+			format, export = FormatXLSX, s.ExportOperators
+		case "operators.csv":
+			format, export = FormatCSV, s.ExportOperators
 		default:
 			writeError(w, http.StatusNotFound, "not found")
 			return
 		}
-		data, name, err := s.Export(r.Context(), r.PathValue("id"), format)
+		data, name, err := export(r.Context(), r.PathValue("id"), format)
 		if err != nil {
 			fail(w, log, err)
 			return

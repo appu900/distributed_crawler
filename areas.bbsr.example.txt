@@ -1,0 +1,17 @@
+# Bhubaneswar localities for `leadgraph prospect-areas`.
+# One per line: name, or name|lat|lng|radius_km to pin the search on the map.
+# Pins below are approximate locality centres; adjust as needed.
+Patia|20.3540|85.8197|3
+KIIT Road|20.3530|85.8190|2
+Infocity|20.3420|85.8070|2.5
+Chandrasekharpur|20.3290|85.8170|3
+Sailashree Vihar|20.3370|85.8130|2
+Niladri Vihar|20.3300|85.8030|2
+Saheed Nagar|20.2900|85.8470|2.5
+Jaydev Vihar|20.3000|85.8180|2.5
+Nayapalli|20.2860|85.8150|2.5
+Khandagiri|20.2560|85.7810|3
+Jagamara|20.2560|85.7940|2.5
+Baramunda|20.2700|85.8040|2.5
+Rasulgarh|20.2900|85.8600|2.5
+Old Town|20.2390|85.8340|3
